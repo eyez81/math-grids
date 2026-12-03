@@ -20,6 +20,7 @@ export type SceneSettings = {
   clipToQuadrants: boolean;
   xAxisName: string;
   yAxisName: string;
+  axisFontScale?: number;
 };
 
 export type SceneFile = {
@@ -88,6 +89,7 @@ export function parseScene(text: string): { title: string; settings: Partial<Sce
     if (typeof raw[key] === "boolean") settings[key] = raw[key] as boolean;
   for (const key of ["quadrantView", "xAxisName", "yAxisName"] as const)
     if (typeof raw[key] === "string") settings[key] = raw[key] as string;
+  if (isPositive(raw.axisFontScale) && (raw.axisFontScale as number) <= 4) settings.axisFontScale = raw.axisFontScale as number;
   return {
     title: typeof data.title === "string" ? data.title : "",
     settings,

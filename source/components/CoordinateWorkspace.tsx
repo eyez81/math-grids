@@ -18,6 +18,7 @@ import {
   MathObject,
   Point,
   PointObject,
+  PointShape,
   PolygonObject,
   SegmentObject,
   SketchObject,
@@ -44,6 +45,7 @@ import { findIntersections } from "../lib/intersections";
 import { parseEquation, renameMathVariable } from "../lib/expressions";
 import { createGeometryResolver } from "../lib/resolveGeometry";
 import { beautifySketch } from "../lib/sketch";
+import { GraphInterpolation, graphThroughPoints } from "../lib/pointGraph";
 import { SCENE_EXTENSION, parseScene, sceneFileName, serializeScene } from "../lib/sceneFile";
 
 type MathKeyboardElement = HTMLElement & {
@@ -279,6 +281,7 @@ const TOOL_META: Record<Tool, { icon: string; label: string }> = {
   intersection: { icon: "×", label: "נקודות חיתוך" },
   text: { icon: "T", label: "טקסט חופשי" },
   sketch: { icon: "〰", label: "שרטוט גרף חופשי" },
+  pointGraph: { icon: "⤳", label: "גרף דרך נקודות" },
 };
 const SHAPE_ICON_FILES: Partial<Record<Tool, string>> = {
   point: "point.svg",
@@ -351,6 +354,7 @@ const HELP_ENTRIES: HelpEntry[] = [
   { title: "פונקציה קווית", mode: "linear", section: "functions", keywords: "גרף ישר משוואה שיפוע", definition: "פונקציה מהצורה y=mx+b שהגרף שלה הוא ישר.", instruction: "פתחו גרפים ופונקציות, לחצו הוספת פונקציה, הזינו משוואה ואשרו." },
   { title: "פונקציה ריבועית וכללית", mode: "graphs", section: "functions", keywords: "פרבולה גרפים משוואה", definition: "פונקציה ריבועית כוללת איבר x²; פונקציה כללית יכולה לכלול גם ביטויים אחרים.", instruction: "בסביבת גרפים ופונקציות פתחו הוספת פונקציה, הקלידו למשל y=x^2 ואשרו." },
   { title: "שרטוט גרף חופשי", tool: "sketch", mode: "graphs", section: "functions", keywords: "ציור ביד חופשית עקומה ישר פרבולה גרירה נקודה על גרף", definition: "גרף מצויר המתאר קשר חזותי בין גדלים. לשרטוט חופשי אין משוואה מחושבת.", instruction: "בחרו שרטוט גרף חופשי וגררו במישור בעזרת העכבר או האצבע. בסיום משיכה שמתאימה לישר או לפרבולה תתיישר לצורה; צורות אחרות יוחלקו. בכלי נקודה לחצו על השרטוט כדי להצמיד אליו נקודה. עברו לבחירה כדי להזיז או למחוק את השרטוט." },
+  { title: "גרף דרך נקודות", tool: "pointGraph", mode: "graphs", section: "functions", keywords: "עקומה רציפה נקודות קיצון פיתול קו שבור ישרים חיבור נקודות", definition: "גרף רציף העובר דרך נקודות שסימנתם. אפשר לבחור עקומה חלקה, שבה נקודה גבוהה או נמוכה משכנותיה היא נקודת קיצון, או קווים ישרים בין הנקודות.", instruction: "בחרו גרף דרך נקודות, בחרו עקומה חלקה או קווים ישרים, ולחצו על נקודות קיימות או במקומות ריקים במישור. לסיום לחצו שוב על הנקודה האחרונה או על סיום הגרף. גרירת נקודה משנה את הגרף." },
   { title: "מחוון דינמי", mode: "graphs", section: "sliders", keywords: "משתנה פרמטר הזזה אנימציה", definition: "משתנה שאפשר לשנות את ערכו כדי לראות כיצד פונקציה תלויה בו.", instruction: "פתחו מחוונים דינמיים, הגדירו אות, ערך, טווח וצעד, ולחצו הוספת מחוון. השתמשו באות במשוואת הפונקציה." },
   { title: "מקלדת מתמטית", mode: "graphs", section: "functions", keywords: "משוואה נוסחה שורש חזקה שבר תפריט", definition: "מקלדת להזנת מספרים, משתנים וסימנים בעת הוספת פונקציה.", instruction: "פתחו הוספת פונקציה, הזינו משוואה בשדה או השתמשו במקשי המקלדת שמתחתיו; תפריט שלושת הקווים בשדה מציע מבנים נוספים." },
   { title: "הזזה", mode: "advanced", section: "transform", keywords: "טרנספורמציה העתקה וקטור", definition: "העברת כל נקודה באותו מרחק ובאותו כיוון: (x,y) הופך ל־(x+Δx,y+Δy).", instruction: "בחרו אובייקט, פתחו טרנספורמציות, הזינו Δx ו־Δy ולחצו הזזה. נוצר עותק מוזז." },
@@ -666,11 +670,14 @@ export default function CoordinateWorkspace() {
     [clipToQuadrants, setClipToQuadrants] = useState(true),
     [xAxisName, setXAxisName] = useState("x"),
     [yAxisName, setYAxisName] = useState("y"),
+    [axisFontScale, setAxisFontScale] = useState(1),
     [pending, setPending] = useState<ConstructionPoint | null>(null);
   const [radiusDialogOpen, setRadiusDialogOpen] = useState(false),
     [radiusInput, setRadiusInput] = useState("1");
   const [anglePending, setAnglePending] = useState<string[]>([]),
     [polygonPending, setPolygonPending] = useState<string[]>([]),
+    [graphPending, setGraphPending] = useState<string[]>([]),
+    [graphInterpolation, setGraphInterpolation] = useState<GraphInterpolation>("smooth"),
     [objectPending, setObjectPending] = useState<string | null>(null),
     [linearPending, setLinearPending] = useState<LinearReference | null>(null),
     [pointer, setPointer] = useState<Point | null>(null),
@@ -738,6 +745,7 @@ export default function CoordinateWorkspace() {
     setPending(null);
     setAnglePending([]);
     setPolygonPending([]);
+    setGraphPending([]);
     setObjectPending(null);
     setLinearPending(null);
     setIntersectionCandidates([]);
@@ -846,6 +854,24 @@ export default function CoordinateWorkspace() {
         current.map((o) => {
           const update = updates.get(o.id);
           return update && o.type === "point" ? { ...o, x: update.x, y: update.y } : o;
+        }),
+      );
+  }, [objects, pointById]);
+  useEffect(() => {
+    // A graph through marked points follows its points whenever they move.
+    const updates = new Map<string, Point[]>();
+    objects.forEach((o) => {
+      if (o.type !== "sketch" || !o.pointIds) return;
+      const marked = o.pointIds.map((id) => pointById(id)).filter((p): p is PointObject => Boolean(p) && !p!.detached);
+      if (marked.length < 2) return;
+      const points = graphThroughPoints(marked, o.interpolation ?? "smooth");
+      if (points.length !== o.points.length || points.some((p, i) => distance(p, o.points[i]) > 1e-9)) updates.set(o.id, points);
+    });
+    if (updates.size)
+      setObjects((current) =>
+        current.map((o) => {
+          const points = updates.get(o.id);
+          return points && o.type === "sketch" ? { ...o, points } : o;
         }),
       );
   }, [objects, pointById]);
@@ -1058,7 +1084,7 @@ export default function CoordinateWorkspace() {
     ctx.lineTo(origin.x + 5, 7);
     ctx.fill();
     }
-    ctx.font = "12px Arial";
+    ctx.font = `${12 * axisFontScale}px Arial`;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
     for (
@@ -1101,11 +1127,11 @@ export default function CoordinateWorkspace() {
       ctx.beginPath(); ctx.moveTo(origin.x - 5, p.y); ctx.lineTo(origin.x + 5, p.y); ctx.stroke();
       ctx.fillText(label, origin.x - 8, p.y);
     });
-    ctx.font = "bold 14px Arial";
+    ctx.font = `bold ${14 * axisFontScale}px Arial`;
     ctx.textAlign = "right";
-    ctx.fillText(xAxisName || "x", (regionRect ? regionRect.right : w) - 12, Math.max(15, Math.min(h - 20, origin.y - 14)));
+    ctx.fillText(xAxisName || "x", (regionRect ? regionRect.right : w) - 12, Math.max(15 * axisFontScale, Math.min(h - 20 * axisFontScale, origin.y - 14 * axisFontScale)));
     ctx.textAlign = "left";
-    ctx.fillText(yAxisName || "y", Math.max(12, Math.min(w - 90, origin.x + 18)), (regionRect ? regionRect.top : 0) + 12);
+    ctx.fillText(yAxisName || "y", Math.max(12, Math.min(w - 90 * axisFontScale, origin.x + 10 + 8 * axisFontScale)), (regionRect ? regionRect.top : 0) + 12 * axisFontScale);
     }
     const clippedShapes = clipToQuadrants && clipToRegion(3);
     objects
@@ -1441,13 +1467,30 @@ export default function CoordinateWorkspace() {
           ctx.stroke();
           ctx.restore();
         }
-        ctx.fillStyle = o.color;
+        const r = o.id === selectedId ? 7 : 5,
+          shape = o.shape ?? "circle";
         ctx.beginPath();
-        ctx.arc(p.x, p.y, o.id === selectedId ? 7 : 5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = "#fff";
-        ctx.lineWidth = 2;
-        ctx.stroke();
+        if (shape === "square") ctx.rect(p.x - r * 0.9, p.y - r * 0.9, r * 1.8, r * 1.8);
+        else if (shape === "diamond") {
+          ctx.moveTo(p.x, p.y - r * 1.3);
+          ctx.lineTo(p.x + r * 1.3, p.y);
+          ctx.lineTo(p.x, p.y + r * 1.3);
+          ctx.lineTo(p.x - r * 1.3, p.y);
+          ctx.closePath();
+        } else ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        if (o.hollow) {
+          ctx.fillStyle = "#fff";
+          ctx.fill();
+          ctx.strokeStyle = o.color;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = o.color;
+          ctx.fill();
+          ctx.strokeStyle = "#fff";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
         let label = "";
         if (o.showName) label += o.name;
         if (o.showCoords)
@@ -1565,6 +1608,25 @@ export default function CoordinateWorkspace() {
       ctx.stroke();
       ctx.restore();
     }
+    if (graphPending.length) {
+      const marked: Point[] = graphPending
+        .map((id) => pointById(id))
+        .filter((point): point is PointObject => Boolean(point));
+      if (pointer) marked.push(pointer);
+      const preview = graphThroughPoints(marked, graphInterpolation);
+      ctx.save();
+      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = COLORS[1];
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      preview.forEach((point, index) => {
+        const p = worldToScreen(point.x, point.y, w, h);
+        if (index === 0) ctx.moveTo(p.x, p.y);
+        else ctx.lineTo(p.x, p.y);
+      });
+      ctx.stroke();
+      ctx.restore();
+    }
     if (anglePending.length) {
       const points = anglePending
         .map((id) => pointById(id))
@@ -1630,6 +1692,9 @@ export default function CoordinateWorkspace() {
     pointer,
     pointById,
     polygonPending,
+    graphPending,
+    graphInterpolation,
+    axisFontScale,
     polygonPoints,
     screenToWorld,
     segmentPoints,
@@ -2021,6 +2086,31 @@ export default function CoordinateWorkspace() {
     };
     return { id: p.id, next: [...current, p] };
   };
+  const finishPointGraph = () => {
+    if (graphPending.length < 2) {
+      setFeedback("כדי ליצור גרף דרושות לפחות שתי נקודות");
+      return;
+    }
+    const marked = graphPending
+      .map((id) => pointById(id))
+      .filter((point): point is PointObject => Boolean(point));
+    const sketch: SketchObject = {
+      id: uid(),
+      type: "sketch",
+      name: `גרף ${objects.filter((o) => o.type === "sketch").length + 1}`,
+      points: graphThroughPoints(marked, graphInterpolation),
+      pointIds: graphPending,
+      interpolation: graphInterpolation,
+      color: COLORS[1],
+      strokeWidth: 2.5,
+      strokeStyle: "solid",
+    };
+    pushObjects([...objects, sketch]);
+    setGraphPending([]);
+    setSelectedId(sketch.id);
+    setOpenPropertiesId(sketch.id);
+    setFeedback(null);
+  };
   const finishPolygon = () => {
     if (polygonPending.length < 3) {
       setFeedback("כדי לסגור מצולע דרושות לפחות שלוש נקודות");
@@ -2171,7 +2261,7 @@ export default function CoordinateWorkspace() {
       world = tool === "text" ? rawWorld : snapWorld(rawWorld),
       hitPoint = nearestPoint(p.x, p.y, p.w, p.h),
       hit = nearestObject(p.x, p.y, p.w, p.h),
-      attached = !hitPoint && (tool === "point" || tool === "segment" || tool === "line" || tool === "polygon" || tool === "circle")
+      attached = !hitPoint && (tool === "point" || tool === "segment" || tool === "line" || tool === "polygon" || tool === "circle" || tool === "pointGraph")
         ? pointOnObject(hit?.id ?? magnet?.objectId ?? "", rawWorld)
         : null,
       cp: ConstructionPoint = hitPoint
@@ -2414,6 +2504,31 @@ export default function CoordinateWorkspace() {
       setSelectedId(o.id);
       setOpenPropertiesId(o.id);
       setFeedback(null);
+      return;
+    }
+    if (tool === "pointGraph") {
+      let next = objects,
+        id = hitPoint?.id;
+      if (!id) {
+        const made = getOrCreatePoint(cp, next);
+        id = made.id;
+        next = made.next;
+        if (next !== objects) setObjects(next);
+      }
+      if (graphPending.length >= 2 && id === graphPending.at(-1)) {
+        finishPointGraph();
+        return;
+      }
+      if (graphPending.includes(id)) {
+        setFeedback("הנקודה כבר שייכת לגרף");
+        return;
+      }
+      setGraphPending([...graphPending, id]);
+      setFeedback(
+        graphPending.length < 1
+          ? "המשיכו לסמן נקודות"
+          : "לסיום לחצו שוב על הנקודה האחרונה או על ‘סיום הגרף’",
+      );
       return;
     }
     if (tool === "polygon") {
@@ -2817,7 +2932,7 @@ export default function CoordinateWorkspace() {
       world =
         dragging?.kind === "text"
           ? screenToWorld(p.x, p.y, p.w, p.h)
-          : !dragging && (tool === "point" || tool === "segment" || tool === "line" || tool === "polygon" || tool === "circle") && magnet
+          : !dragging && (tool === "point" || tool === "segment" || tool === "line" || tool === "polygon" || tool === "circle" || tool === "pointGraph") && magnet
             ? magnet.point
           : snapWorld(screenToWorld(p.x, p.y, p.w, p.h));
     if (dragging?.kind === "sketch") {
@@ -2825,7 +2940,14 @@ export default function CoordinateWorkspace() {
         const dx = (p.x - dragging.sx) * xTickStep / (viewport.scale * gridStep);
         const dy = -(p.y - dragging.sy) * yTickStep / (viewport.scale * gridStep);
         const original = dragStartObjectsRef.current?.find((o): o is SketchObject => o.id === dragging.id && o.type === "sketch");
-        if (original) setObjects((current) => current.map((o) => o.id === original.id ? { ...original, points: original.points.map((v) => ({ x: v.x + dx, y: v.y + dy })) } : o));
+        if (original?.pointIds) {
+          // A graph through points moves together with its free points.
+          const moved = new Set(original.pointIds);
+          setObjects((current) => current.map((o) => {
+            const start = dragStartObjectsRef.current?.find((s) => s.id === o.id);
+            return moved.has(o.id) && o.type === "point" && !o.dependency && start?.type === "point" ? { ...o, x: start.x + dx, y: start.y + dy } : o;
+          }));
+        } else if (original) setObjects((current) => current.map((o) => o.id === original.id ? { ...original, points: original.points.map((v) => ({ x: v.x + dx, y: v.y + dy })) } : o));
       } else if (sketchRef.current) {
         const last = sketchRef.current[sketchRef.current.length - 1];
         if (Math.hypot(p.x - last.x, p.y - last.y) >= 2) {
@@ -3237,7 +3359,12 @@ export default function CoordinateWorkspace() {
         }
       });
     }
-    pushObjects(objects.filter((o) => !ids.has(o.id)));
+    pushObjects(
+      objects
+        .filter((o) => !ids.has(o.id))
+        .map((o) => o.type === "sketch" && o.pointIds ? { ...o, pointIds: o.pointIds.filter((id) => !ids.has(id)) } : o)
+        .filter((o) => !(o.type === "sketch" && o.pointIds && o.pointIds.length < 2)),
+    );
     setSelectedId(null);
     setOpenPropertiesId(null);
   };
@@ -3581,7 +3708,7 @@ export default function CoordinateWorkspace() {
     const title = sceneTitle.trim() || "שרטוט";
     const text = serializeScene(
       title,
-      { mode, viewport, gridStep, xTickStep, yTickStep, axisLabels, snap, showGrid, showAxes, showNumbers, quadrantView, clipToQuadrants, xAxisName, yAxisName },
+      { mode, viewport, gridStep, xTickStep, yTickStep, axisLabels, snap, showGrid, showAxes, showNumbers, quadrantView, clipToQuadrants, xAxisName, yAxisName, axisFontScale },
       objects,
     );
     const link = document.createElement("a");
@@ -3632,6 +3759,7 @@ export default function CoordinateWorkspace() {
     setClipToQuadrants(settings.clipToQuadrants ?? true);
     setXAxisName(settings.xAxisName ?? "x");
     setYAxisName(settings.yAxisName ?? "y");
+    setAxisFontScale(settings.axisFontScale ?? 1);
     const title = scene.title || file.name.replace(/\.[^.]+$/, "");
     setSceneTitle(title);
     setFeedback(`השרטוט "${title}" נפתח`);
@@ -3668,6 +3796,10 @@ export default function CoordinateWorkspace() {
     ? `מגנט: הצמדה אל ${magneticTarget}`
     : intersectionCandidates.length
       ? `נמצאו ${intersectionCandidates.length} נקודות חיתוך — לחצו על המסומנת הרצויה`
+    : tool === "pointGraph"
+      ? graphPending.length
+        ? `סומנו ${graphPending.length} נקודות`
+        : "סמנו נקודות שדרכן יעבור הגרף"
     : tool === "polygon"
       ? polygonPending.length
         ? `נבחרו ${polygonPending.length} קודקודים`
@@ -3948,6 +4080,14 @@ export default function CoordinateWorkspace() {
               <label>שם הציר האופקי<input value={xAxisName} onChange={(e) => setXAxisName(e.target.value)} /></label>
               <label>שם הציר האנכי<input value={yAxisName} onChange={(e) => setYAxisName(e.target.value)} /></label>
             </div>
+            <label className="axis-label-range">גודל התוויות בצירים
+              <select value={axisFontScale} onChange={(e) => setAxisFontScale(Number(e.target.value))}>
+                <option value={1}>רגיל</option>
+                <option value={1.5}>גדול</option>
+                <option value={2}>גדול מאוד</option>
+                <option value={2.5}>ענק</option>
+              </select>
+            </label>
             <details className="axis-label-editor">
               <summary>תוויות מותאמות לצירים</summary>
               <p>מלאו רק את הערכים שתרצו להחליף, למשל 1 ← 10:00 או 5 ← 18:00.</p>
@@ -4114,6 +4254,24 @@ export default function CoordinateWorkspace() {
                   onFocus={(event) => showToolHint("sketch", event.currentTarget)} onBlur={() => setToolHint(null)}>
                   <span aria-hidden="true">〰</span> שרטוט גרף חופשי
                 </button>
+                <button className={`sketch-tool-button ${tool === "pointGraph" ? "active" : ""}`} onClick={() => chooseTool("pointGraph")}
+                  onMouseEnter={(event) => showToolHint("pointGraph", event.currentTarget)} onMouseLeave={() => setToolHint(null)}
+                  onFocus={(event) => showToolHint("pointGraph", event.currentTarget)} onBlur={() => setToolHint(null)}>
+                  <span aria-hidden="true">⤳</span> גרף דרך נקודות
+                </button>
+                {tool === "pointGraph" && (
+                  <>
+                    <div className="axis-label-tabs" role="group" aria-label="סוג הגרף">
+                      <button type="button" className={graphInterpolation === "smooth" ? "active" : ""} onClick={() => setGraphInterpolation("smooth")}>עקומה חלקה</button>
+                      <button type="button" className={graphInterpolation === "straight" ? "active" : ""} onClick={() => setGraphInterpolation("straight")}>קווים ישרים</button>
+                    </div>
+                    {graphPending.length >= 2 && (
+                      <button className="finish-shape" onClick={finishPointGraph}>
+                        סיום הגרף
+                      </button>
+                    )}
+                  </>
+                )}
                 <p className="section-help panel-intro">בחרו פונקציה כדי להציג את הגרף שלה במישור.</p>
                 {mode === "linear" ? (
                   <p className="fixed-function-kind">פונקציה קווית · y=mx+b</p>
@@ -4715,7 +4873,40 @@ export default function CoordinateWorkspace() {
                             <span />
                             קווי עזר לצירים
                           </label>
+                          <div className="line-appearance">
+                            <label>
+                              צורת הנקודה
+                              <select
+                                value={selected.shape ?? "circle"}
+                                onChange={(e) =>
+                                  updateSelected({ shape: e.target.value as PointShape })
+                                }
+                              >
+                                <option value="circle">עיגול</option>
+                                <option value="diamond">יהלום</option>
+                                <option value="square">ריבוע</option>
+                              </select>
+                            </label>
+                            <label>
+                              מילוי
+                              <select
+                                value={selected.hollow ? "hollow" : "filled"}
+                                onChange={(e) =>
+                                  updateSelected({ hollow: e.target.value === "hollow" })
+                                }
+                              >
+                                <option value="filled">מלא</option>
+                                <option value="hollow">ריק</option>
+                              </select>
+                            </label>
+                          </div>
                         </>
+                      )}
+                      {selected.type === "sketch" && selected.pointIds && (
+                        <div className="axis-label-tabs" role="group" aria-label="סוג הגרף">
+                          <button type="button" className={(selected.interpolation ?? "smooth") === "smooth" ? "active" : ""} onClick={() => updateSelected({ interpolation: "smooth" })}>עקומה חלקה</button>
+                          <button type="button" className={selected.interpolation === "straight" ? "active" : ""} onClick={() => updateSelected({ interpolation: "straight" })}>קווים ישרים</button>
+                        </div>
                       )}
                       {(selected.type === "segment" ||
                         selected.type === "line") && (

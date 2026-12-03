@@ -1,5 +1,6 @@
 export type StrokeStyle = "solid" | "dashed" | "dotted";
 export type Point = { x: number; y: number };
+export type PointShape = "circle" | "diamond" | "square";
 export type LabelOffsets = Record<string, Point>;
 
 export type PointObject = {
@@ -13,6 +14,10 @@ export type PointObject = {
   showName: boolean;
   showCoords: boolean;
   guides: boolean;
+  /** Marker shape; a missing value means a circle. */
+  shape?: PointShape;
+  /** Hollow marker (outline only); a missing value means filled. */
+  hollow?: boolean;
   labelOffsets?: LabelOffsets;
   dependency?:
     | { kind: "midpoint"; aId: string; bId: string }
@@ -88,6 +93,9 @@ export type SketchObject = {
   type: "sketch";
   name: string;
   points: Point[];
+  /** Set for a graph through marked points: the points are recomputed from these. */
+  pointIds?: string[];
+  interpolation?: "smooth" | "straight";
   color: string;
   hidden?: boolean;
   strokeWidth: number;
@@ -208,7 +216,8 @@ export type Tool =
   | "angleBisector"
   | "intersection"
   | "text"
-  | "sketch";
+  | "sketch"
+  | "pointGraph";
 
 export type Viewport = { centerX: number; centerY: number; scale: number };
 
